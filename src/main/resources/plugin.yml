@@ -1,4 +1,38 @@
-name: CreeperEnergy
-version: '1.0-SNAPSHOT'
+name: ${project.name}
+version: ${project.version}
 main: wiki.creeper.creeperEnergy.CreeperEnergy
+description: Energy system plugin providing shared resource management
 api-version: '1.21'
+authors:
+  - Creeper
+softdepend:
+  - PlaceholderAPI
+commands:
+  giun:
+    description: Shows and manages energy values
+    usage: /<command>
+    permission: giun.user
+    aliases: [energy]
+permissions:
+  giun.user:
+    description: Allows viewing personal energy and toggling the action bar
+    default: true
+  giun.admin:
+    description: Grants access to administrative energy commands
+    default: op
+  giun.admin.set:
+    description: Allows setting player energy values
+    default: op
+    parent: giun.admin
+  giun.admin.add:
+    description: Allows modifying player energy values by delta
+    default: op
+    parent: giun.admin
+  giun.admin.give:
+    description: Allows handing out energy items
+    default: op
+    parent: giun.admin
+  giun.admin.reload:
+    description: Allows reloading the plugin configuration
+    default: op
+    parent: giun.admin

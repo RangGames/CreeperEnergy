@@ -1,0 +1,61 @@
+storage:
+  type: sqlite        # sqlite | mysql
+  mysql:
+    host: 127.0.0.1
+    port: 3306
+    database: giun
+    user: user
+    pass: pass
+  table_prefix: giun_
+
+energy:
+  default_max: 100
+  default_current_full_on_first_join: true
+  hard_min_max: 1
+  hard_max_max: 1000000
+  regen_per_second: 0.5
+  regen_interval_ticks: 20
+  offline_regen:
+    enabled: false
+    max_seconds_compensated: 3600
+
+items:
+  require_nbt: false
+  allow_displayname_color_codes: false
+  consume_policy: on_attempt   # on_attempt | on_success
+  use_cooldown_ms: 300
+
+  shiny:
+    material: PAPER
+    display_name: "빛나는 기운"
+    success_chance: 0.30
+    add_on_success: 1
+
+  faded:
+    material: PAPER
+    display_name: "빛바랜 기운"
+    success_chance: 0.30
+    add_on_success: 1
+    on_fail:
+      decrease_chance: 0.30
+      decrease_amount: 1
+
+restrictions:
+  worlds_blacklist: []
+  gamemodes_blacklist: []
+
+ui:
+  actionbar:
+    enabled: true
+    format: "&b기운 &f%current%&7/&f%max% &7(&f%percent%%&7)"
+    interval_ticks: 40
+  bossbar:
+    enabled: false
+  sounds:
+    success: "ui.toast.challenge_complete"
+    fail: "entity.villager.no"
+
+logging:
+  item_use: true
+  admin_commands: true
+  debug: false
