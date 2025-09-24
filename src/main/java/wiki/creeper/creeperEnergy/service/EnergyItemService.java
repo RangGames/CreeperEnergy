@@ -1,12 +1,10 @@
 package wiki.creeper.creeperEnergy.service;
 
-import net.kyori.adventure.key.Key;
-import net.kyori.adventure.sound.Sound;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -16,11 +14,12 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
+import wiki.creeper.creeperEnergy.api.EnergyItemType;
 import wiki.creeper.creeperEnergy.api.EnergyOperationReason;
+import wiki.creeper.creeperEnergy.api.event.EnergyItemUseEvent;
 import wiki.creeper.creeperEnergy.config.EnergyConfig;
 import wiki.creeper.creeperEnergy.config.MessageService;
-import wiki.creeper.creeperEnergy.api.EnergyItemType;
-import wiki.creeper.creeperEnergy.api.event.EnergyItemUseEvent;
+import wiki.creeper.creeperEnergy.util.Strings;
 
 import java.util.Locale;
 import java.util.Map;
@@ -31,7 +30,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class EnergyItemService {
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 
     private final Plugin plugin;
     private final EnergyConfig config;
@@ -182,7 +180,9 @@ public class EnergyItemService {
 
         sendFeedback(player, type, success, decrease, deltaApplied == 0 ? addAmount : deltaApplied);
         if (config.logging().isLogItemUse()) {
-            plugin.getLogger().info(() -> String.format(Locale.US, "%s used %s energy item: success=%s decrease=%s", player.getName(), type, success, decrease));
+            final boolean successResult = success;
+            final boolean decreaseResult = decrease;
+            plugin.getLogger().info(() -> String.format(Locale.US, "%s used %s energy item: success=%s decrease=%s", player.getName(), type, successResult, decreaseResult));
         }
         return true;
     }
@@ -231,7 +231,7 @@ public class EnergyItemService {
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
             if (definition.getDisplayName() != null && !definition.getDisplayName().isEmpty()) {
-                meta.displayName(LEGACY.deserialize(definition.getDisplayName()));
+                meta.setDisplayName(Strings.color(definition.getDisplayName()));
             }
             if (withNbt) {
                 PersistentDataContainer container = meta.getPersistentDataContainer();
@@ -296,18 +296,18 @@ public class EnergyItemService {
         if (!meta.hasDisplayName()) {
             return null;
         }
-        return LEGACY.serialize(meta.displayName());
+        return meta.getDisplayName();
     }
 
     private String normalise(String input) {
         if (input == null) {
             return "";
         }
-        String serialized = LEGACY.serialize(LEGACY.deserialize(input));
+        String coloured = Strings.color(input);
         if (config.items().isAllowDisplayNameColorCodes()) {
-            return serialized.trim();
+            return coloured.trim();
         }
-        String stripped = ChatColor.stripColor(serialized);
+        String stripped = ChatColor.stripColor(coloured);
         return stripped == null ? "" : stripped.trim().toLowerCase(Locale.ROOT);
     }
 
@@ -316,8 +316,7 @@ public class EnergyItemService {
             return;
         }
         try {
-            Sound sound = Sound.sound(Key.key(name.toLowerCase(Locale.ROOT)), Sound.Source.PLAYER, 1f, 1f);
-            player.playSound(sound);
+            player.playSound(player.getLocation(), name, SoundCategory.MASTER, 1f, 1f);
         } catch (IllegalArgumentException ex) {
             plugin.getLogger().warning("Invalid sound key in config: " + name);
         }

@@ -1,27 +1,21 @@
 package wiki.creeper.creeperEnergy.util;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 
 import java.util.Locale;
 
 public final class Strings {
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
 
     private Strings() {
-    }
-
-    public static Component coloredComponent(String message) {
-        return LEGACY.deserialize(message);
     }
 
     public static String color(String message) {
         if (message == null) {
             return "";
         }
-        return LEGACY.serialize(LEGACY.deserialize(message));
+        return ChatColor.translateAlternateColorCodes('&', message);
     }
 
     public static GameMode parseGameMode(String raw) {

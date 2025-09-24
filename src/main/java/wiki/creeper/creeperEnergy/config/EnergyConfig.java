@@ -1,6 +1,5 @@
 package wiki.creeper.creeperEnergy.config;
 
-import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -84,7 +83,7 @@ public class EnergyConfig {
             if (isMySql()) {
                 return "jdbc:mysql://" + host + ":" + port + "/" + database + "?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8";
             }
-            return "jdbc:sqlite:" + Bukkit.getPluginsFolder().toPath().resolve(database + ".db");
+            return "jdbc:sqlite:" + new java.io.File("plugins", database + ".db").getAbsolutePath();
         }
 
         public String getType() {

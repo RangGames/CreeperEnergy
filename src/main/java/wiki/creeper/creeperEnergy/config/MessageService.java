@@ -1,6 +1,5 @@
 package wiki.creeper.creeperEnergy.config;
 
-import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import wiki.creeper.creeperEnergy.util.Strings;
 
@@ -23,8 +22,7 @@ public class MessageService {
         if (formatted.isEmpty()) {
             return;
         }
-        Component component = Strings.coloredComponent(formatted);
-        sender.sendMessage(component);
+        sender.sendMessage(Strings.color(formatted));
     }
 
     public String format(String key, Map<String, String> placeholders) {
