@@ -1,0 +1,4 @@
+name: CreeperEnergy
+version: '1.0-SNAPSHOT'
+main: wiki.creeper.creeperEnergy.CreeperEnergy
+api-version: '1.21'
