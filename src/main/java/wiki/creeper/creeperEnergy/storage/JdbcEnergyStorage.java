@@ -20,6 +20,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
     private final String tablePlayers;
     private final String tableSchema;
     private Connection persistentConnection;
+    private final Object connectionLock = new Object();
+    private String sqliteUrl;
 
     public JdbcEnergyStorage(Plugin plugin, EnergyConfig energyConfig) {
         this.plugin = plugin;
@@ -42,8 +44,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
             if (!dbFile.getParentFile().exists() && !dbFile.getParentFile().mkdirs()) {
                 throw new SQLException("Unable to create database directory: " + dbFile.getParentFile().getAbsolutePath());
             }
-            String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
-            this.persistentConnection = DriverManager.getConnection(url);
+            this.sqliteUrl = "jdbc:sqlite:" + dbFile.getAbsolutePath();
+            this.persistentConnection = DriverManager.getConnection(sqliteUrl);
         } else if (storageConfig.isMySql()) {
             try {
                 Class.forName("com.mysql.cj.jdbc.Driver");
@@ -52,7 +54,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
             }
         }
 
-        try (Connection connection = getConnection(); Statement statement = connection.createStatement()) {
+        Connection connection = getConnection();
+        try (Statement statement = connection.createStatement()) {
             String schemaSql = "CREATE TABLE IF NOT EXISTS " + tableSchema + " (version INT NOT NULL)";
             statement.execute(schemaSql);
             String playersSql = "CREATE TABLE IF NOT EXISTS " + tablePlayers + " (" +
@@ -64,13 +67,16 @@ public class JdbcEnergyStorage implements EnergyStorage {
                     "actionbar_enabled TINYINT NOT NULL DEFAULT 1" +
                     ")";
             statement.execute(playersSql);
+        } finally {
+            closeIfTransient(connection);
         }
     }
 
     @Override
     public EnergyProfile load(UUID uuid) throws SQLException {
         String sql = "SELECT max_energy, current_energy, regen_buffer, last_seen, actionbar_enabled FROM " + tablePlayers + " WHERE uuid = ?";
-        try (Connection connection = getConnection(); PreparedStatement ps = connection.prepareStatement(sql)) {
+        Connection connection = getConnection();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, uuid.toString());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -82,6 +88,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
                     return new EnergyProfile(uuid, max, current, regen, lastSeen, actionbar);
                 }
             }
+        } finally {
+            closeIfTransient(connection);
         }
         return null;
     }
@@ -90,7 +98,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
     public void save(EnergyProfile profile) throws SQLException {
         updateTimestamp(profile);
         String updateSql = "UPDATE " + tablePlayers + " SET max_energy=?, current_energy=?, regen_buffer=?, last_seen=?, actionbar_enabled=? WHERE uuid=?";
-        try (Connection connection = getConnection(); PreparedStatement ps = connection.prepareStatement(updateSql)) {
+        Connection connection = getConnection();
+        try (PreparedStatement ps = connection.prepareStatement(updateSql)) {
             ps.setInt(1, profile.getMaxEnergy());
             ps.setDouble(2, profile.getCurrentEnergy());
             ps.setDouble(3, profile.getRegenBuffer());
@@ -101,6 +110,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
             if (updated == 0) {
                 insert(profile, connection);
             }
+        } finally {
+            closeIfTransient(connection);
         }
     }
 
@@ -109,7 +120,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
         if (profiles.isEmpty()) {
             return;
         }
-        try (Connection connection = getConnection()) {
+        Connection connection = getConnection();
+        try {
             connection.setAutoCommit(false);
             try {
                 String updateSql = "UPDATE " + tablePlayers + " SET max_energy=?, current_energy=?, regen_buffer=?, last_seen=?, actionbar_enabled=? WHERE uuid=?";
@@ -143,6 +155,8 @@ public class JdbcEnergyStorage implements EnergyStorage {
             } finally {
                 connection.setAutoCommit(true);
             }
+        } finally {
+            closeIfTransient(connection);
         }
     }
 
@@ -160,10 +174,15 @@ public class JdbcEnergyStorage implements EnergyStorage {
 
     private Connection getConnection() throws SQLException {
         if (storageConfig.isSqlite()) {
-            if (persistentConnection == null || persistentConnection.isClosed()) {
-                throw new SQLException("SQLite persistent connection closed");
+            synchronized (connectionLock) {
+                if (persistentConnection == null || persistentConnection.isClosed()) {
+                    if (sqliteUrl == null) {
+                        throw new SQLException("SQLite connection URL not initialized");
+                    }
+                    persistentConnection = DriverManager.getConnection(sqliteUrl);
+                }
+                return persistentConnection;
             }
-            return persistentConnection;
         }
         return DriverManager.getConnection(storageConfig.getJdbcUrl(), storageConfig.getUser(), storageConfig.getPassword());
     }
@@ -174,11 +193,15 @@ public class JdbcEnergyStorage implements EnergyStorage {
 
     @Override
     public void shutdown() {
-        if (persistentConnection != null) {
-            try {
-                persistentConnection.close();
-            } catch (SQLException e) {
-                plugin.getLogger().log(Level.SEVERE, "Error closing SQLite connection", e);
+        synchronized (connectionLock) {
+            if (persistentConnection != null) {
+                try {
+                    persistentConnection.close();
+                } catch (SQLException e) {
+                    plugin.getLogger().log(Level.SEVERE, "Error closing SQLite connection", e);
+                } finally {
+                    persistentConnection = null;
+                }
             }
         }
     }
@@ -186,19 +209,35 @@ public class JdbcEnergyStorage implements EnergyStorage {
     public List<EnergyProfile> loadAll() {
         List<EnergyProfile> profiles = new ArrayList<>();
         String sql = "SELECT uuid, max_energy, current_energy, regen_buffer, last_seen, actionbar_enabled FROM " + tablePlayers;
-        try (Connection connection = getConnection(); PreparedStatement ps = connection.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                UUID uuid = UUID.fromString(rs.getString("uuid"));
-                int max = rs.getInt("max_energy");
-                double current = rs.getDouble("current_energy");
-                double regen = rs.getDouble("regen_buffer");
-                long lastSeen = rs.getLong("last_seen");
-                boolean actionbar = rs.getInt("actionbar_enabled") != 0;
-                profiles.add(new EnergyProfile(uuid, max, current, regen, lastSeen, actionbar));
+        Connection connection = null;
+        try {
+            connection = getConnection();
+            try (PreparedStatement ps = connection.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    UUID uuid = UUID.fromString(rs.getString("uuid"));
+                    int max = rs.getInt("max_energy");
+                    double current = rs.getDouble("current_energy");
+                    double regen = rs.getDouble("regen_buffer");
+                    long lastSeen = rs.getLong("last_seen");
+                    boolean actionbar = rs.getInt("actionbar_enabled") != 0;
+                    profiles.add(new EnergyProfile(uuid, max, current, regen, lastSeen, actionbar));
+                }
             }
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to load all profiles", e);
+        } finally {
+            closeIfTransient(connection);
         }
         return profiles;
+    }
+
+    private void closeIfTransient(Connection connection) {
+        if (!storageConfig.isSqlite() && connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "Failed to close SQL connection", e);
+            }
+        }
     }
 }

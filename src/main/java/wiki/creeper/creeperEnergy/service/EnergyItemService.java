@@ -1,11 +1,6 @@
 package wiki.creeper.creeperEnergy.service;
 
-import org.bukkit.ChatColor;
-import org.bukkit.GameMode;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.SoundCategory;
-import org.bukkit.World;
+import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -47,29 +42,43 @@ public class EnergyItemService {
     }
 
     public boolean handleInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) {
+        EquipmentSlot hand = event.getHand();
+        Player player = event.getPlayer();
+        // debug: broadcastDebug(player, "event start hand=" + hand + ", action=" + event.getAction());
+        if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) {
+            // debug: broadcastDebug(player, "ignored: unsupported hand=" + hand);
             return false;
         }
         ItemStack item = event.getItem();
+        // debug: broadcastDebug(player, "event item=" + formatItem(item));
         if (item == null || item.getType() == Material.AIR) {
+            item = getItemInHand(player, hand);
+            // debug: broadcastDebug(player, "fallback item=" + formatItem(item));
+        }
+        if (item == null || item.getType() == Material.AIR) {
+            // debug: broadcastDebug(player, "abort: empty hand");
             return false;
         }
         EnergyItemType type = identify(item);
+        // debug: broadcastDebug(player, "identified type=" + type);
         if (type == null) {
+            // debug: broadcastDebug(player, "abort: unidentified item");
             return false;
         }
-        Player player = event.getPlayer();
         if (!isUsageAllowed(player)) {
+            // debug: broadcastDebug(player, "blocked: world/gamemode restriction");
             messages.send(player, "invalid_world");
             event.setCancelled(true);
             return true;
         }
         if (!checkCooldown(player)) {
+            // debug: broadcastDebug(player, "blocked: cooldown active");
             messages.send(player, "cooldown");
             event.setCancelled(true);
             return true;
         }
-        boolean consumed = processUse(player, item, type);
+        boolean consumed = processUse(player, item, type, hand);
+        // debug: broadcastDebug(player, "process result consumed=" + consumed);
         if (consumed) {
             event.setCancelled(true);
         }
@@ -99,7 +108,7 @@ public class EnergyItemService {
         return true;
     }
 
-    private boolean processUse(Player player, ItemStack stack, EnergyItemType type) {
+    private boolean processUse(Player player, ItemStack stack, EnergyItemType type, EquipmentSlot hand) {
         UUID uuid = player.getUniqueId();
         energyService.getProfileOrCreate(uuid);
         EnergyConfig.ItemSection itemConfig = config.items();
@@ -115,7 +124,7 @@ public class EnergyItemService {
         boolean consumeOnAttempt = itemConfig.getConsumePolicy().consumeOnAttempt();
         ItemStack backup = stack.clone();
         if (consumeOnAttempt) {
-            consumeOne(player, stack);
+            consumeOne(player, hand);
         }
 
         double successRoll = ThreadLocalRandom.current().nextDouble();
@@ -138,7 +147,7 @@ public class EnergyItemService {
         plugin.getServer().getPluginManager().callEvent(useEvent);
         if (useEvent.isCancelled()) {
             if (consumeOnAttempt) {
-                restoreOne(player, backup);
+                restoreOne(player, backup, hand);
             }
             return false;
         }
@@ -175,7 +184,7 @@ public class EnergyItemService {
         }
 
         if (!consumeOnAttempt && success) {
-            consumeOne(player, stack);
+            consumeOne(player, hand);
         }
 
         sendFeedback(player, type, success, decrease, deltaApplied == 0 ? addAmount : deltaApplied);
@@ -187,18 +196,47 @@ public class EnergyItemService {
         return true;
     }
 
-    private void consumeOne(Player player, ItemStack stack) {
-        int amount = stack.getAmount();
+    private void consumeOne(Player player, EquipmentSlot hand) {
+        ItemStack current = getItemInHand(player, hand);
+        if (current == null || current.getType() == Material.AIR) {
+            return;
+        }
+        int amount = current.getAmount();
         if (amount <= 1) {
-            player.getInventory().setItemInMainHand(null);
+            setItemInHand(player, hand, null);
         } else {
-            stack.setAmount(amount - 1);
-            player.getInventory().setItemInMainHand(stack);
+            current.setAmount(amount - 1);
+            setItemInHand(player, hand, current);
         }
     }
 
-    private void restoreOne(Player player, ItemStack backup) {
-        player.getInventory().setItemInMainHand(backup);
+    private void restoreOne(Player player, ItemStack backup, EquipmentSlot hand) {
+        setItemInHand(player, hand, backup);
+    }
+
+    private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
+        return hand == EquipmentSlot.OFF_HAND
+                ? player.getInventory().getItemInOffHand()
+                : player.getInventory().getItemInMainHand();
+    }
+
+    private void setItemInHand(Player player, EquipmentSlot hand, ItemStack item) {
+        if (hand == EquipmentSlot.OFF_HAND) {
+            player.getInventory().setItemInOffHand(item);
+        } else {
+            player.getInventory().setItemInMainHand(item);
+        }
+    }
+
+    private void broadcastDebug(Player player, String message) {
+        plugin.getServer().broadcastMessage(ChatColor.YELLOW + "[EnergyItemTest] " + ChatColor.GREEN + player.getName() + ChatColor.WHITE + " " + message);
+    }
+
+    private String formatItem(ItemStack stack) {
+        if (stack == null) {
+            return "null";
+        }
+        return stack.getType() + "x" + stack.getAmount();
     }
 
     private void sendFeedback(Player player, EnergyItemType type, boolean success, boolean decrease, int delta) {
